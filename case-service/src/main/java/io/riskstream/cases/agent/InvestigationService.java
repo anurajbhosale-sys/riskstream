@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -43,12 +44,16 @@ public class InvestigationService {
     private final int historySize;
     private final Timer latency;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    /** Caps concurrent investigations so a burst of REVIEW decisions cannot exhaust the DB pool or the LLM quota. */
+    private final Semaphore slots;
 
     public InvestigationService(CaseRepository cases, InvestigationRepository investigations, InvestigationTools tools,
                                 GuardedInvestigator investigator, AuditLog audit, TransactionTemplate tx, Clock clock,
                                 MeterRegistry meters,
                                 @Value("${riskstream.agent.similar-cases:5}") int similarCases,
-                                @Value("${riskstream.agent.history-size:15}") int historySize) {
+                                @Value("${riskstream.agent.history-size:15}") int historySize,
+                                @Value("${riskstream.agent.max-concurrent:4}") int maxConcurrent) {
+        this.slots = new Semaphore(maxConcurrent);
         this.cases = cases;
         this.investigations = investigations;
         this.tools = tools;
@@ -76,10 +81,16 @@ public class InvestigationService {
     }
 
     private void investigateQuietly(UUID caseId) {
+        // Over capacity: leave the case OPEN; the sweeper picks it up later.
+        if (!slots.tryAcquire()) {
+            return;
+        }
         try {
             investigate(caseId);
         } catch (RuntimeException e) {
             log.warn("investigation of case {} failed; the sweeper will retry: {}", caseId, e.toString());
+        } finally {
+            slots.release();
         }
     }
 
@@ -135,7 +146,19 @@ public class InvestigationService {
     public void sweep() {
         var now = clock.instant();
         for (UUID id : cases.staleForInvestigation(now.minus(Duration.ofSeconds(20)), now.minus(Duration.ofMinutes(5)))) {
-            investigateQuietly(id);
+            try {
+                slots.acquire();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            try {
+                investigate(id);
+            } catch (RuntimeException e) {
+                log.warn("sweep investigation of case {} failed: {}", id, e.toString());
+            } finally {
+                slots.release();
+            }
         }
     }
 }

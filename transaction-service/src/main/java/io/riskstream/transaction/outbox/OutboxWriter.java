@@ -8,6 +8,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
 import tools.jackson.databind.json.JsonMapper;
@@ -23,10 +25,12 @@ public class OutboxWriter {
     private final JsonMapper json;
     private final ObjectProvider<Tracer> tracer;
     private final ObjectProvider<Propagator> propagator;
+    private final ObjectProvider<OutboxRelay> relay;
 
     public OutboxWriter(JdbcClient jdbc, JsonMapper json, ObjectProvider<Tracer> tracer,
-                        ObjectProvider<Propagator> propagator) {
+                        ObjectProvider<Propagator> propagator, ObjectProvider<OutboxRelay> relay) {
         this.jdbc = jdbc;
+        this.relay = relay;
         this.json = json;
         this.tracer = tracer;
         this.propagator = propagator;
@@ -51,6 +55,16 @@ public class OutboxWriter {
                 .param("payload", json.writeValueAsString(payload))
                 .param("headers", json.writeValueAsString(headers))
                 .update();
+        // Publish right after commit instead of waiting for the next poll.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                OutboxRelay r = relay.getIfAvailable();
+                if (r != null) {
+                    r.wakeup();
+                }
+            }
+        });
     }
 
     /** Stores the W3C trace context so the trace continues when the relay publishes later. */

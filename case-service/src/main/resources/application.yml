@@ -61,6 +61,11 @@ management:
     health:
       probes:
         enabled: true
+  otlp:
+    metrics:
+      export:
+        # Metrics are scraped by Prometheus; only traces go over OTLP.
+        enabled: false
   tracing:
     sampling:
       probability: 1.0
@@ -95,6 +100,7 @@ riskstream:
   agent:
     similar-cases: 5
     history-size: 15
+    max-concurrent: 4
     sweep-interval: 15s
   kafka:
     partitions: 6

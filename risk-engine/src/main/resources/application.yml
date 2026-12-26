@@ -24,7 +24,10 @@ spring:
   kafka:
     bootstrap-servers: localhost:9094
     template:
-      observation-enabled: true
+      # Off on purpose: the outbox relay publishes the traceparent captured when the event was written, so the
+      # consumer continues the original request's trace. Template observation would overwrite it with the
+      # relay's scheduler span.
+      observation-enabled: false
     listener:
       observation-enabled: true
       concurrency: 3
@@ -71,6 +74,11 @@ management:
     redis:
       # Redis being down degrades scoring but must not take the pod out of rotation.
       enabled: false
+  otlp:
+    metrics:
+      export:
+        # Metrics are scraped by Prometheus; only traces go over OTLP.
+        enabled: false
   tracing:
     sampling:
       probability: 1.0
@@ -94,6 +102,10 @@ riskstream:
     issuer: riskstream
   outbox:
     poll-interval: 100ms
+    linger: 10ms
+    # Publish right after each commit (true) or only on the poll interval (false, the original behaviour).
+    # Off here: this outbox is not on the decision-latency path, and polling keeps DB load lower (docs/PERFORMANCE.md).
+    wakeup-on-commit: ${OUTBOX_WAKEUP_ON_COMMIT:false}
     batch-size: 200
     send-timeout: 10s
     retention: 1h

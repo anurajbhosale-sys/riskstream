@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
@@ -18,6 +19,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -31,9 +33,14 @@ import tools.jackson.databind.json.JsonMapper;
  * (transaction-scoped advisory lock), and a batch stops at the first failed send so a later event for the same
  * key is never marked published ahead of an earlier one. Rows sent after the failure point are re-sent on the next
  * tick; consumers are idempotent on event id, so the duplicates are harmless.
+ *
+ * <p>Latency: a dedicated loop drains the outbox as soon as {@link #wakeup()} is called (after each commit that
+ * wrote an outbox row), and otherwise every poll interval as a safety net. Signals that arrive while a drain is
+ * running coalesce, so under load rows are still published in batches. (Before this, a fixed-delay 100 ms poll
+ * was the largest part of submit-to-decision latency; see docs/PERFORMANCE.md.)
  */
 @Component
-public class OutboxRelay {
+public class OutboxRelay implements SmartLifecycle {
 
     private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
     /** Arbitrary constant identifying the outbox relay lock. */
@@ -46,6 +53,9 @@ public class OutboxRelay {
     private final JsonMapper json;
     private final Counter published;
     private final Counter failures;
+    private final Semaphore signal = new Semaphore(0);
+    private volatile boolean running;
+    private Thread loop;
 
     public OutboxRelay(JdbcClient jdbc, KafkaTemplate<String, String> kafka, TransactionTemplate tx,
                        OutboxProperties props, JsonMapper json, MeterRegistry meters) {
@@ -63,7 +73,51 @@ public class OutboxRelay {
     record Row(UUID id, String topic, String key, String payload, String headers) {
     }
 
-    @Scheduled(fixedDelayString = "${riskstream.outbox.poll-interval:100ms}")
+    /** Asks the relay to publish now. Cheap and non-blocking; repeated calls coalesce. */
+    public void wakeup() {
+        if (props.wakeupOnCommit() && signal.availablePermits() == 0) {
+            signal.release();
+        }
+    }
+
+    @Override
+    public void start() {
+        running = true;
+        loop = Thread.ofVirtual().name("outbox-relay").start(() -> {
+            long lastDrain = 0;
+            while (running) {
+                try {
+                    signal.tryAcquire(props.pollInterval().toMillis(), TimeUnit.MILLISECONDS);
+                    long wait = lastDrain + props.linger().toNanos() - System.nanoTime();
+                    if (wait > 0) {
+                        TimeUnit.NANOSECONDS.sleep(wait);
+                    }
+                    signal.drainPermits();
+                    lastDrain = System.nanoTime();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                if (running) {
+                    tick();
+                }
+            }
+        });
+    }
+
+    @Override
+    public void stop() {
+        running = false;
+        if (loop != null) {
+            loop.interrupt();
+        }
+    }
+
+    @Override
+    public boolean isRunning() {
+        return running;
+    }
+
     public void tick() {
         try {
             // Keep draining while batches come back full.
