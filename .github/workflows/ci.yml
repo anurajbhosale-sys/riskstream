@@ -48,3 +48,21 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
             git /repo --redact --verbose --config /repo/.gitleaks.toml
+
+  e2e:
+    name: Docker Compose end-to-end
+    runs-on: ubuntu-latest
+    needs: backend
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the stack (fresh clone, one command)
+        run: docker compose up -d --build --wait --wait-timeout 300 transaction-service risk-engine case-service
+      - name: End-to-end test
+        run: ./scripts/e2e-test.sh
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

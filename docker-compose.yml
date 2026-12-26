@@ -21,7 +21,7 @@ services:
       POSTGRES_USER: riskstream
       POSTGRES_PASSWORD: riskstream
       POSTGRES_DB: riskstream
-    ports: ["5432:5432"]
+    ports: ["15432:5432"]   # host port for debugging only
     volumes:
       - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - pgdata:/var/lib/postgresql
@@ -56,7 +56,7 @@ services:
 
   redis:
     image: redis:8.12.2
-    ports: ["6379:6379"]
+    ports: ["16379:6379"]   # host port for debugging only
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -115,6 +115,21 @@ services:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     healthcheck: *jvm-health
+
+  # One-shot: replays a seeded synthetic scenario (labelled fraud included) so the dashboard has data.
+  seeder:
+    build:
+      context: .
+      dockerfile: docker/service.Dockerfile
+      args: { JAR: fraud-sim/target/fraud-sim-exec.jar }
+    image: riskstream/fraud-sim:local
+    restart: "no"
+    depends_on:
+      transaction-service: { condition: service_healthy }
+      risk-engine: { condition: service_healthy }
+      case-service: { condition: service_healthy }
+    command: ["--api", "http://transaction-service:8081", "--auth", "http://case-service:8083",
+              "--seed", "${SEED:-7}", "--accounts", "${SEED_ACCOUNTS:-60}", "--days", "${SEED_DAYS:-4}", "--rate", "40"]
 
 volumes:
   pgdata:
