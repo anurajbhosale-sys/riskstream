@@ -1,0 +1,75 @@
+server:
+  port: 8081
+  shutdown: graceful
+
+spring:
+  application:
+    name: transaction-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5432/txdb
+    username: riskstream
+    password: riskstream
+    hikari:
+      maximum-pool-size: 20
+  kafka:
+    bootstrap-servers: localhost:9094
+    template:
+      observation-enabled: true
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+        # Fail fast when the broker is down: rows stay in the outbox and are retried.
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+        linger.ms: 2
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  tracing:
+    sampling:
+      probability: 1.0
+    export:
+      enabled: ${TRACING_EXPORT_ENABLED:false}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+riskstream:
+  security:
+    jwt-secret: ${RISKSTREAM_JWT_SECRET:local-dev-only-jwt-secret-not-for-production}
+    issuer: riskstream
+  outbox:
+    poll-interval: 100ms
+    batch-size: 200
+    send-timeout: 10s
+    retention: 1h
+  kafka:
+    partitions: 6
+
+logging:
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-}] "
+  level:
+    org.apache.kafka: WARN
