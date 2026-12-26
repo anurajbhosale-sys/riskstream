@@ -1,0 +1,106 @@
+server:
+  port: 8083
+  shutdown: graceful
+
+spring:
+  application:
+    name: case-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5432/casedb
+    username: riskstream
+    password: riskstream
+    hikari:
+      maximum-pool-size: 15
+  kafka:
+    bootstrap-servers: localhost:9094
+    template:
+      observation-enabled: true
+    listener:
+      observation-enabled: true
+      concurrency: 3
+    consumer:
+      group-id: case-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        max.block.ms: 5000
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      llm:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 4
+        failure-rate-threshold: 50
+        slow-call-duration-threshold: 20s
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 2
+        automatic-transition-from-open-to-half-open-enabled: true
+  timelimiter:
+    instances:
+      llm:
+        timeout-duration: ${RISKSTREAM_LLM_TIMEOUT:20s}
+        cancel-running-future: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  tracing:
+    sampling:
+      probability: 1.0
+    export:
+      enabled: ${TRACING_EXPORT_ENABLED:false}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+riskstream:
+  security:
+    jwt-secret: ${RISKSTREAM_JWT_SECRET:local-dev-only-jwt-secret-not-for-production}
+    issuer: riskstream
+    token-ttl: 8h
+  demo-users:
+    # Demo credentials, created only when the users table is empty. Override via environment.
+    analyst-password: ${RISKSTREAM_ANALYST_PASSWORD:analyst-demo}
+    admin-password: ${RISKSTREAM_ADMIN_PASSWORD:admin-demo}
+    gateway-password: ${RISKSTREAM_GATEWAY_PASSWORD:gateway-demo}
+  llm:
+    # stub (default, deterministic, no network) | openai | anthropic
+    provider: ${RISKSTREAM_LLM_PROVIDER:stub}
+    model: ${RISKSTREAM_LLM_MODEL:}
+  agent:
+    similar-cases: 5
+    history-size: 15
+    sweep-interval: 15s
+  kafka:
+    partitions: 6
+
+logging:
+  level:
+    org.apache.kafka: WARN
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-}] "
