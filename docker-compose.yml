@@ -3,6 +3,9 @@ name: riskstream
 # Shared settings for the three JVM services.
 x-service-env: &service-env
   SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  TRACING_EXPORT_ENABLED: "true"
+  OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+  MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${TRACE_SAMPLING:-0.1}
   RISKSTREAM_JWT_SECRET: ${RISKSTREAM_JWT_SECRET:-local-dev-only-jwt-secret-not-for-production}
   SPRING_DATASOURCE_USERNAME: riskstream
   SPRING_DATASOURCE_PASSWORD: riskstream
@@ -75,6 +78,7 @@ services:
     environment:
       <<: *service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/txdb
+      OUTBOX_WAKEUP_ON_COMMIT: ${TX_OUTBOX_WAKEUP:-true}
     healthcheck: &jvm-health
       test: ["CMD-SHELL", "curl -fsS http://localhost:$${SERVER_PORT:-8081}/actuator/health/readiness || exit 1"]
       interval: 5s
@@ -94,6 +98,7 @@ services:
       <<: *service-env
       SERVER_PORT: 8082
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/riskdb
+      OUTBOX_WAKEUP_ON_COMMIT: ${RISK_OUTBOX_WAKEUP:-false}
       SPRING_DATA_REDIS_HOST: redis
     healthcheck: *jvm-health
 
@@ -125,6 +130,29 @@ services:
       transaction-service: { condition: service_started }
       risk-engine: { condition: service_started }
       case-service: { condition: service_started }
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    ports: ["9090:9090"]
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    ports: ["3001:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus]
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports: ["16686:16686"]
 
   # One-shot: replays a seeded synthetic scenario (labelled fraud included) so the dashboard has data.
   seeder:

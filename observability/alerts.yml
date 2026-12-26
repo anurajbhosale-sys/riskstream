@@ -1,0 +1,22 @@
+groups:
+  - name: riskstream
+    rules:
+      - alert: OutboxBacklog
+        expr: max(riskstream_outbox_pending) > 1000
+        for: 2m
+        annotations: { summary: "Outbox has {{ $value }} unpublished events (Kafka down or relay stuck)" }
+      - alert: DecisionLatencyP99High
+        expr: histogram_quantile(0.99, sum by (le) (rate(riskstream_decision_latency_seconds_bucket[5m]))) > 1
+        for: 5m
+        annotations: { summary: "p99 submit-to-decision latency above 1 s" }
+      - alert: FeaturesDegraded
+        expr: rate(riskstream_features_unavailable_total[5m]) > 0
+        for: 1m
+        annotations: { summary: "risk-engine is scoring without Redis features (degraded mode)" }
+      - alert: DeadLetters
+        expr: increase(riskstream_consumer_dead_lettered_total[10m]) > 0
+        annotations: { summary: "records were sent to the dead-letter topic" }
+      - alert: AgentFallbacks
+        expr: sum(rate(riskstream_agent_investigations_total{status="FALLBACK"}[10m])) > 0
+        for: 10m
+        annotations: { summary: "AI investigations are falling back (LLM down, timing out or producing invalid output)" }
