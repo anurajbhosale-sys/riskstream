@@ -39,18 +39,23 @@ public class StubInvestigationAgent implements InvestigationAgent {
 
         Recommendation rec;
         double confidence;
+        String basis;
         if (n >= 3 && rejectShare >= 0.6) {
             rec = Recommendation.REJECT;
             confidence = rejectShare;
+            basis = "most similar precedents were confirmed fraud";
         } else if (n >= 3 && rejectShare <= 0.2) {
             rec = Recommendation.APPROVE;
             confidence = 1 - rejectShare;
+            basis = "similar precedents were almost all legitimate";
         } else if ("DECLINE".equals(ctx.outcome())) {
             rec = Recommendation.REJECT;
             confidence = 0.6;
+            basis = "precedents are inconclusive and the risk engine declined";
         } else {
             rec = Recommendation.ESCALATE;
             confidence = 0.5;
+            basis = "precedents are inconclusive";
         }
 
         List<String> cited = new ArrayList<>();
@@ -59,11 +64,11 @@ public class StubInvestigationAgent implements InvestigationAgent {
         similar.stream().limit(3).forEach(s -> cited.add(s.id()));
 
         String ruleText = rules.isEmpty() ? "no rules" : String.join(", ", rules.stream().map(EvidenceItem::title).toList());
+        String precedents = n == 0 ? "No analyst-decided similar cases exist yet."
+                : String.format(Locale.ROOT, "Of the %d most similar decided cases, %d were confirmed fraud.", n, rejected);
         String summary = String.format(Locale.ROOT,
-                "Risk engine scored this transaction %d (%s) after %s fired. Of the %d most similar past cases, "
-                        + "%d were confirmed fraud by analysts. Recommendation %s based on those precedents and the "
-                        + "triggered rules.",
-                ctx.score(), ctx.outcome(), ruleText, n, rejected, rec);
+                "Risk engine scored this transaction %d (%s) after %s fired. %s Recommendation %s because %s.",
+                ctx.score(), ctx.outcome(), ruleText, precedents, rec, basis);
         return new AgentOutput(summary, cited, rec, Math.round(confidence * 100) / 100.0);
     }
 }

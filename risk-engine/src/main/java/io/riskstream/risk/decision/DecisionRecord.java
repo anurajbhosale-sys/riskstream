@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** A stored live decision, as served by the query API. */
+/** A stored live decision, as served by the query API. {@code latencyMillis} = decidedAt - receivedAt. */
 public record DecisionRecord(
         UUID transactionId,
         String accountId,
@@ -25,9 +25,6 @@ public record DecisionRecord(
         String country,
         Instant occurredAt,
         Instant receivedAt,
-        Instant decidedAt) {
-
-    public long latencyMillis() {
-        return decidedAt.toEpochMilli() - receivedAt.toEpochMilli();
-    }
+        Instant decidedAt,
+        long latencyMillis) {
 }

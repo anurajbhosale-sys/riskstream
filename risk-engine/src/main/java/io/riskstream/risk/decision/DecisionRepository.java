@@ -113,6 +113,7 @@ public class DecisionRepository {
                 rs.getBoolean("degraded"), rs.getLong("amount_minor"), rs.getString("currency"),
                 rs.getString("merchant_name"), rs.getString("merchant_category"), rs.getString("country"),
                 rs.getTimestamp("occurred_at").toInstant(), rs.getTimestamp("received_at").toInstant(),
-                rs.getTimestamp("decided_at").toInstant());
+                rs.getTimestamp("decided_at").toInstant(),
+                rs.getTimestamp("decided_at").getTime() - rs.getTimestamp("received_at").getTime());
     }
 }

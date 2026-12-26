@@ -116,6 +116,16 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     healthcheck: *jvm-health
 
+  dashboard:
+    build: ./dashboard
+    image: riskstream/dashboard:local
+    restart: unless-stopped
+    ports: ["3000:80"]
+    depends_on:
+      transaction-service: { condition: service_started }
+      risk-engine: { condition: service_started }
+      case-service: { condition: service_started }
+
   # One-shot: replays a seeded synthetic scenario (labelled fraud included) so the dashboard has data.
   seeder:
     build:
