@@ -15,6 +15,8 @@ echo "run $RUN_ID: $RATE req/s for $DURATION"
 docker run --rm --network riskstream_default -v "$PWD/loadtest:/scripts:ro" -v "$PWD/$OUT/raw:/out" \
   -e RATE="$RATE" -e DURATION="$DURATION" -e RUN_ID="$RUN_ID" -e ACCOUNTS="$ACCOUNTS" \
   grafana/k6:2.4.0 run --quiet --summary-export "/out/k6-$RUN_ID.json" /scripts/submit.js > "$OUT/raw/k6-$RUN_ID.txt" 2>&1 || true
+# The summary export includes setup_data (the gateway token); drop it.
+jq "del(.setup_data)" "$OUT/raw/k6-$RUN_ID.json" > "$OUT/raw/k6-$RUN_ID.tmp" && mv "$OUT/raw/k6-$RUN_ID.tmp" "$OUT/raw/k6-$RUN_ID.json"
 
 SENT=$(jq '.metrics["http_reqs"].count' "$OUT/raw/k6-$RUN_ID.json")
 OK=$(jq '.metrics.checks.passes' "$OUT/raw/k6-$RUN_ID.json")
