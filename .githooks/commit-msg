@@ -1,0 +1,16 @@
+#!/bin/sh
+# Rejects commit messages that carry AI-tool attribution.
+# Installed locally with: git config core.hooksPath .githooks
+msg_file="$1"
+if grep -inE 'co-authored-by|generated (with|by)|claude\.ai|anthropic\.com|noreply@anthropic|claude code|copilot|chatgpt|openai\.com|session link|🤖' "$msg_file" >/dev/null; then
+  echo "commit-msg hook: message contains AI attribution / co-author trailer / session link. Rejected." >&2
+  grep -inE 'co-authored-by|generated (with|by)|claude\.ai|anthropic\.com|noreply@anthropic|claude code|copilot|chatgpt|openai\.com|session link|🤖' "$msg_file" >&2
+  exit 1
+fi
+# Also refuse if the author/committer identity looks like a bot or AI tool.
+ident="$(git var GIT_AUTHOR_IDENT) $(git var GIT_COMMITTER_IDENT)"
+if echo "$ident" | grep -iqE 'claude|anthropic|openai|copilot|\[bot\]'; then
+  echo "commit-msg hook: author/committer identity looks like an AI tool or bot: $ident" >&2
+  exit 1
+fi
+exit 0
