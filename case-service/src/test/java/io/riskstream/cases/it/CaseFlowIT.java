@@ -122,10 +122,28 @@ class CaseFlowIT extends IntegrationTest {
     @Test
     void poisonDecisionGoesToDeadLetterTopicAndDoesNotBlockLaterOnes() {
         String account = "acc-poison-" + UUID.randomUUID();
-        send(Topics.DECISIONS, account, "{broken");
+        String poison = "{broken " + account;
+        send(Topics.DECISIONS, account, poison);
         RiskDecisionMade good = Fixtures.decision(Fixtures.tx(account, 70_000, ""), Outcome.REVIEW);
         publish(good);
         await().atMost(Duration.ofSeconds(30)).until(() -> cases(good.transactionId()) == 1);
-        assertThat(KafkaConfig.DECISIONS_DLT).isEqualTo("decisions.v1.case-service.dlt");
+
+        var props = new java.util.Properties();
+        props.put("bootstrap.servers", io.riskstream.cases.support.Containers.KAFKA.getBootstrapServers());
+        props.put("group.id", "dlt-probe-" + UUID.randomUUID());
+        props.put("auto.offset.reset", "earliest");
+        props.put("key.deserializer", org.apache.kafka.common.serialization.StringDeserializer.class.getName());
+        props.put("value.deserializer", org.apache.kafka.common.serialization.StringDeserializer.class.getName());
+        try (var consumer = new org.apache.kafka.clients.consumer.KafkaConsumer<String, String>(props)) {
+            consumer.subscribe(List.of(KafkaConfig.DECISIONS_DLT));
+            await().atMost(Duration.ofSeconds(30)).until(() -> {
+                for (var r : consumer.poll(Duration.ofMillis(300))) {
+                    if (poison.equals(r.value())) {
+                        return true;
+                    }
+                }
+                return false;
+            });
+        }
     }
 }

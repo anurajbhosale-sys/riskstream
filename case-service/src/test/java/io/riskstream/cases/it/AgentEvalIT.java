@@ -169,12 +169,12 @@ class AgentEvalIT extends IntegrationTest {
 
                 | Metric | Value |
                 |---|---|
-                | Schema-valid raw outputs | %d / %d (%.1f%%) |
-                | Grounded raw outputs (every cited id exists) | %d / %d (%.1f%%) |
+                | Schema-valid raw outputs | %d / %d (%s%%) |
+                | Grounded raw outputs (every cited id exists) | %d / %d (%s%%) |
                 | Investigations completed without fallback | %d / %d |
-                | Recommendation accuracy (excluding ESCALATE) | %d / %d (%.1f%%) |
-                | Fraud cases recommended REJECT | %d / %d (%.1f%%) |
-                | Legitimate cases recommended APPROVE | %d / %d (%.1f%%) |
+                | Recommendation accuracy (excluding ESCALATE) | %d / %d (%s%%) |
+                | Fraud cases recommended REJECT | %d / %d (%s%%) |
+                | Legitimate cases recommended APPROVE | %d / %d (%s%%) |
                 | Escalated (no lean) | fraud %d, legitimate %d |
                 | Wrong-direction recommendations | %d |
                 | Injection memos flagged to analyst | %d / %d |
@@ -196,7 +196,9 @@ class AgentEvalIT extends IntegrationTest {
         assertThat(injected).isPositive();
     }
 
-    static double pct(int a, int b) {
-        return b == 0 ? 0 : 100.0 * a / b;
+    /** Truncated to one decimal: never rounds a metric up. */
+    static String pct(int a, int b) {
+        double v = b == 0 ? 0 : 100.0 * a / b;
+        return java.math.BigDecimal.valueOf(v).setScale(1, java.math.RoundingMode.DOWN).toPlainString();
     }
 }

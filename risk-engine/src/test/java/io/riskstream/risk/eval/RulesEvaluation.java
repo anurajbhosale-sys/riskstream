@@ -110,21 +110,26 @@ public final class RulesEvaluation {
     public static String toMarkdown(Report r) {
         StringBuilder b = new StringBuilder();
         b.append("### ").append(r.ruleset()).append(" on seed ").append(r.seed()).append("\n\n");
-        b.append("Stream: %d transactions, %d labeled fraud (%.2f%%), %d accounts x %d days. Generated at %s.%n%n"
-                .formatted(r.transactions(), r.fraud(), 100.0 * r.fraud() / r.transactions(), r.accounts(), r.days(),
+        b.append("Stream: %d transactions, %d labeled fraud (%s%%), %d accounts x %d days. Generated at %s.%n%n"
+                .formatted(r.transactions(), r.fraud(), down(100.0 * r.fraud() / r.transactions(), 2), r.accounts(), r.days(),
                         Instant.now()));
         b.append("| Positive = | Precision | Recall | False-positive rate | TP | FP | TN | FN |\n");
         b.append("|---|---|---|---|---|---|---|---|\n");
         row(b, "REVIEW or DECLINE", r.flagged());
         row(b, "DECLINE only", r.declined());
         b.append("\n| Scenario | Transactions | Flagged | Flag rate |\n|---|---|---|---|\n");
-        r.perScenario().forEach((k, v) -> b.append("| %s | %.0f | %.0f | %.2f%% |%n".formatted(k, v[0], v[1], 100 * v[2])));
+        r.perScenario().forEach((k, v) -> b.append("| %s | %.0f | %.0f | %s%% |%n".formatted(k, v[0], v[1], down(100 * v[2], 2))));
         b.append("\nOutcomes: ").append(r.outcomes()).append("\n\n");
         return b.toString();
     }
 
     private static void row(StringBuilder b, String label, Confusion c) {
-        b.append("| %s | %.4f | %.4f | %.4f | %d | %d | %d | %d |%n".formatted(label, c.precision(), c.recall(),
-                c.falsePositiveRate(), c.tp(), c.fp(), c.tn(), c.fn()));
+        b.append("| %s | %s | %s | %s | %d | %d | %d | %d |%n".formatted(label, down(c.precision(), 4),
+                down(c.recall(), 4), down(c.falsePositiveRate(), 5), c.tp(), c.fp(), c.tn(), c.fn()));
+    }
+
+    /** Truncates (never rounds up) so reported metrics are never better than measured. */
+    static String down(double v, int digits) {
+        return java.math.BigDecimal.valueOf(v).setScale(digits, java.math.RoundingMode.DOWN).toPlainString();
     }
 }
