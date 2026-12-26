@@ -1,0 +1,10 @@
+# Default gitleaks rules plus an allowlist for clearly-labelled local development values.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public dev-only defaults used by docker compose and tests"
+regexes = [
+  '''local-dev-only-jwt-secret-not-for-production''',
+  '''test-only-jwt-secret-[a-z0-9-]+''',
+]

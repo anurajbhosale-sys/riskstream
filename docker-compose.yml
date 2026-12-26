@@ -1,0 +1,120 @@
+name: riskstream
+
+# Shared settings for the three JVM services.
+x-service-env: &service-env
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  RISKSTREAM_JWT_SECRET: ${RISKSTREAM_JWT_SECRET:-local-dev-only-jwt-secret-not-for-production}
+  SPRING_DATASOURCE_USERNAME: riskstream
+  SPRING_DATASOURCE_PASSWORD: riskstream
+
+x-service: &service
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    kafka: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  postgres:
+    image: pgvector/pgvector:1.0.0-pg18
+    environment:
+      POSTGRES_USER: riskstream
+      POSTGRES_PASSWORD: riskstream
+      POSTGRES_DB: riskstream
+    ports: ["5432:5432"]
+    volumes:
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U riskstream -d casedb"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:4.4.0
+    ports: ["9094:9094"]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  redis:
+    image: redis:8.12.2
+    ports: ["6379:6379"]
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  transaction-service:
+    <<: *service
+    build:
+      context: .
+      dockerfile: docker/service.Dockerfile
+      args: { JAR: transaction-service/target/transaction-service.jar }
+    image: riskstream/transaction-service:local
+    ports: ["8081:8081"]
+    environment:
+      <<: *service-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/txdb
+    healthcheck: &jvm-health
+      test: ["CMD-SHELL", "curl -fsS http://localhost:$${SERVER_PORT:-8081}/actuator/health/readiness || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+      start_period: 20s
+
+  risk-engine:
+    <<: *service
+    build:
+      context: .
+      dockerfile: docker/service.Dockerfile
+      args: { JAR: risk-engine/target/risk-engine.jar }
+    image: riskstream/risk-engine:local
+    ports: ["8082:8082"]
+    environment:
+      <<: *service-env
+      SERVER_PORT: 8082
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/riskdb
+      SPRING_DATA_REDIS_HOST: redis
+    healthcheck: *jvm-health
+
+  case-service:
+    <<: *service
+    build:
+      context: .
+      dockerfile: docker/service.Dockerfile
+      args: { JAR: case-service/target/case-service.jar }
+    image: riskstream/case-service:local
+    ports: ["8083:8083"]
+    environment:
+      <<: *service-env
+      SERVER_PORT: 8083
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/casedb
+      RISKSTREAM_LLM_PROVIDER: ${RISKSTREAM_LLM_PROVIDER:-stub}
+      RISKSTREAM_LLM_MODEL: ${RISKSTREAM_LLM_MODEL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    healthcheck: *jvm-health
+
+volumes:
+  pgdata:
