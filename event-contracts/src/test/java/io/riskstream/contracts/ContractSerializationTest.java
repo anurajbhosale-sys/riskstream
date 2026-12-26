@@ -31,7 +31,8 @@ class ContractSerializationTest {
     void decisionRoundTrips() {
         TransactionSubmitted tx = sample();
         RiskDecisionMade d = new RiskDecisionMade(1, UUID.randomUUID(), tx.transactionId(), tx.accountId(),
-                Outcome.REVIEW, 55, List.of("NEW_DEVICE"), 3, Map.of("velocity1h", 2.0), false, tx,
+                Outcome.REVIEW, 55, List.of("NEW_DEVICE"),
+                List.of(new TriggeredRule("NEW_DEVICE", 55, "device dev-1 not seen before")), 3, Map.of("velocity1h", 2.0), false, tx,
                 Instant.parse("2026-01-01T10:00:02Z"));
         String json = mapper.writeValueAsString(d);
         assertThat(mapper.readValue(json, RiskDecisionMade.class)).isEqualTo(d);

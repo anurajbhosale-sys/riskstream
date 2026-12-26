@@ -12,6 +12,7 @@ import java.util.UUID;
  * @param transaction    the evaluated transaction, embedded so consumers need no synchronous lookup
  * @param score          0-100, sum of triggered rule weights (capped)
  * @param reasonCodes    codes of rules that fired, plus system codes such as {@code FEATURES_UNAVAILABLE}
+ * @param triggeredRules the rules that fired, with weights and explanations
  * @param rulesetVersion version of the live ruleset that produced the outcome
  * @param features       feature values the rules saw (empty when features were unavailable)
  * @param degraded       true when Redis features were unavailable and the degraded policy applied
@@ -24,6 +25,7 @@ public record RiskDecisionMade(
         Outcome outcome,
         int score,
         List<String> reasonCodes,
+        List<TriggeredRule> triggeredRules,
         int rulesetVersion,
         Map<String, Double> features,
         boolean degraded,
@@ -38,6 +40,7 @@ public record RiskDecisionMade(
         Objects.requireNonNull(transactionId, "transactionId");
         Objects.requireNonNull(outcome, "outcome");
         reasonCodes = List.copyOf(reasonCodes);
+        triggeredRules = List.copyOf(triggeredRules);
         features = Map.copyOf(features);
     }
 }

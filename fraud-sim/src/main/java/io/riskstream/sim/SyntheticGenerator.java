@@ -226,7 +226,8 @@ public final class SyntheticGenerator {
                               Instant t, Scenario sc) {
         double lat = where.lat() + (rnd.nextDouble() - 0.5) * 0.2;
         double lon = where.lon() + (rnd.nextDouble() - 0.5) * 0.2;
-        return new SimTransaction(a.id, Math.max(1, amountMinor), where.currency(), m.id(), m.name(), m.mcc(),
+        // Amounts are in the card's billing currency (USD for every synthetic card), wherever it is used.
+        return new SimTransaction(a.id, Math.max(1, amountMinor), "USD", m.id(), m.name(), m.mcc(),
                 where.country(), device, round4(lat), round4(lon), memo, t, sc);
     }
 
