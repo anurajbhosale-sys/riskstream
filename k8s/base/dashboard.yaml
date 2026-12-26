@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dashboard
+  labels: { app.kubernetes.io/name: dashboard, app.kubernetes.io/part-of: riskstream }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app.kubernetes.io/name: dashboard }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: dashboard, app.kubernetes.io/part-of: riskstream }
+    spec:
+      containers:
+        - name: nginx
+          image: ghcr.io/riskstream/dashboard:0.1.0
+          ports: [{ name: http, containerPort: 80 }]
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { memory: 64Mi }
+          readinessProbe:
+            httpGet: { path: /, port: http }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dashboard
+spec:
+  selector: { app.kubernetes.io/name: dashboard }
+  ports: [{ name: http, port: 80, targetPort: http }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dashboard
+spec:
+  rules:
+    - host: riskstream.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: dashboard, port: { number: 80 } } }

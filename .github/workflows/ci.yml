@@ -54,6 +54,17 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  kubernetes:
+    name: Kubernetes manifests (kustomize + kubeconform)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Render and validate
+        run: |
+          kubectl kustomize k8s/base > base.yaml
+          kubectl kustomize --load-restrictor LoadRestrictionsNone k8s/overlays/dev > dev.yaml
+          docker run --rm -v "$PWD:/w" ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary /w/base.yaml /w/dev.yaml
+
   secret-scan:
     name: Secret scan (gitleaks, full history)
     runs-on: ubuntu-latest

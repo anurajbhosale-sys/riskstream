@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: riskstream-config
+data:
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  SPRING_DATA_REDIS_HOST: redis
+  SPRING_DATASOURCE_USERNAME: riskstream
+  TRACING_EXPORT_ENABLED: "true"
+  OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+  MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "0.1"
+  RISKSTREAM_LLM_PROVIDER: stub
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+# Secrets are NOT in this repo. Create them out of band, for example:
+#   kubectl -n riskstream create secret generic riskstream-secrets \
+#     --from-literal=RISKSTREAM_JWT_SECRET="$(openssl rand -base64 48)" \
+#     --from-literal=SPRING_DATASOURCE_PASSWORD=... \
+#     --from-literal=RISKSTREAM_ANALYST_PASSWORD=... --from-literal=RISKSTREAM_ADMIN_PASSWORD=... \
+#     --from-literal=RISKSTREAM_GATEWAY_PASSWORD=... --from-literal=ANTHROPIC_API_KEY=...

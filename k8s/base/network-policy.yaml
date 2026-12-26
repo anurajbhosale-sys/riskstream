@@ -1,0 +1,14 @@
+# Only the dashboard (proxy) and in-cluster services may reach the APIs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-ingress
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [transaction-service, risk-engine, case-service] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/part-of: riskstream } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
